@@ -170,7 +170,7 @@ def _pix_single(
     scale: int | Literal["auto"] = "auto",
     normalize: Literal["global", "col", "row"] = "global",
     robust: bool = False,
-    colorbar: bool = True,
+    colorbar: bool = False,
     center: float | None = None,
 ):
     assert array.ndim <= 3, (
@@ -224,9 +224,10 @@ def _pix_single(
             for i in range(20)
         )
         write(f"{lo:.4g} {bar}\033[0m {hi:.4g}\n")
-    elif colorbar or not show_array_info:
-        per = f" (per {normalize})" if colorbar else ""
-        write(f"\033[2m{actual_min:.4g} .. {actual_max:.4g}{per}\033[0m\n")
+    elif colorbar:
+        write(
+            f"\033[2m{actual_min:.4g} .. {actual_max:.4g} (per {normalize})\033[0m\n"
+        )
 
     if use_kitty_protocol:
         cell_h, cell_w = _get_cell_size()
@@ -314,7 +315,7 @@ def _pix_single(
             for name, n in (("rows", arr_h), ("cols", arr_w))
             if n > max_show
         ]
-        if hints:
+        if show_array_info and hints:
             write(f"\033[2m{'  '.join(hints)}\033[0m\n")
 
 
@@ -332,7 +333,7 @@ def pix(
     scale: int | Literal["auto"] = "auto",
     normalize: Literal["global", "col", "row"] = "global",
     robust: bool = False,
-    colorbar: bool = True,
+    colorbar: bool = False,
     center: float | None = None,
     titles: list[str] | None = None,
 ):

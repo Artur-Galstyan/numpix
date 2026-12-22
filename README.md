@@ -8,9 +8,9 @@ An almost dependency free (as far as I'm concerned, numpy is part of the stdlib 
 - **Works with numpy, PyTorch, and JAX** — pass any array-like, no conversion needed
 - **1D, 2D, and 3D arrays** — 1D arrays render as a row, 3D arrays render slices side-by-side
 - **Kitty graphics protocol** — crisp, high-resolution rendering in [Kitty](https://sw.kovidgoyal.net/kitty/), [Ghostty](https://ghostty.org/), and WezTerm; graceful Unicode fallback everywhere else
-- **Colorbar and stats header** — a colorbar with the color range is printed above every visualization (`colorbar=False` for plain min..max); shape, min, max, mean, variance and dtype with `show_array_info=True`
+- **Colorbar and stats header** — opt-in: a colorbar with the color range with `colorbar=True`; shape, min, max, mean, variance and dtype with `show_array_info=True`
 - **Centered color range** — `center=0` makes the range symmetric around a value
-- **Truncation hints** — the Unicode fallback prints which rows/cols are shown
+- **Truncation hints** — with `show_array_info=True`, the Unicode fallback prints which rows/cols are shown
 - **Diffs** — `pix_diff(a, b)` shows `a - b`, centered at 0 in `coolwarm`
 - **Titles** — `pix(a, b, titles=["a", "b"])` labels each array
 - **Per-column / per-row normalization** — `normalize="col"` or `"row"`; `robust=True` uses the 1st–99th percentile
