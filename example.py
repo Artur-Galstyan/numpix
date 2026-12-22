@@ -2,7 +2,7 @@ import jax.numpy as jnp
 import numpy as np
 import torch
 
-from numpix import pix
+from numpix import pix, pix_diff
 
 pix(np.linspace(0, 1, 100).reshape(10, 10), use_kitty_protocol=False)
 
@@ -61,3 +61,8 @@ pix(a, b, shared_range=True)
 masked = np.random.randn(8, 8)
 masked[np.tril_indices(8, -1)] = -float("inf")
 pix(masked)
+
+pix(np.random.randn(10, 10), center=0, color_scheme="coolwarm")
+pix_diff(a, a + 0.1 * np.random.randn(*a.shape))
+pix(a, b, titles=["sin", "rand"])
+pix(np.random.randn(1024, 9), use_kitty_protocol=False)

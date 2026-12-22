@@ -5,6 +5,7 @@ import select
 import sys
 import termios
 import tty
+import warnings
 from functools import lru_cache
 from typing import Literal
 
@@ -119,17 +120,27 @@ def _truncate_2d(normed, max_show):
     return normed
 
 
-def _compute_range(array):
+def _compute_range(array, normalize="global", robust=False):
     """Compute min/max from finite values only, for safe normalization with inf."""
-    finite_mask = np.isfinite(array)
-    if finite_mask.any():
-        return float(array[finite_mask].min()), float(array[finite_mask].max())
-    return 0.0, 1.0
+    a = np.where(np.isfinite(array), array, np.nan).astype(float)
+    axis = {"global": None, "col": (0, 1), "row": (0, 2)}[normalize]
+    keep = axis is not None
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        if robust:
+            lo, hi = np.nanpercentile(a, [1, 99], axis=axis, keepdims=keep)
+        else:
+            lo = np.nanmin(a, axis=axis, keepdims=keep)
+            hi = np.nanmax(a, axis=axis, keepdims=keep)
+    lo, hi = np.where(np.isnan(lo), 0.0, lo), np.where(np.isnan(hi), 1.0, hi)
+    if axis is None:
+        return float(lo), float(hi)
+    return lo, hi
 
 
 def _normalize(b, lo, hi):
     """Normalize to [0, 1], mapping -inf to 0, +inf to 1, preserving nan."""
-    normed = ((b - lo) + 1e-8) / ((hi - lo) + 1e-8)
+    normed = np.clip(((b - lo) + 1e-8) / ((hi - lo) + 1e-8), 0, 1)
     normed = np.where(np.isneginf(b), 0.0, normed)
     normed = np.where(np.isposinf(b), 1.0, normed)
     return normed
@@ -157,6 +168,10 @@ def _pix_single(
     shared_lo: float | None = None,
     shared_hi: float | None = None,
     scale: int | Literal["auto"] = "auto",
+    normalize: Literal["global", "col", "row"] = "global",
+    robust: bool = False,
+    colorbar: bool = True,
+    center: float | None = None,
 ):
     assert array.ndim <= 3, (
         "Only arrays up to 3 dims are supported. Pass a 2D or 3D slice, e.g. numpix.show(arr[0])"
@@ -183,7 +198,11 @@ def _pix_single(
     if shared_lo is not None and shared_hi is not None:
         lo, hi = shared_lo, shared_hi
     else:
-        lo, hi = _compute_range(array)
+        lo, hi = _compute_range(array, normalize, robust)
+    if center is not None:
+        m = np.maximum(np.abs(lo - center), np.abs(hi - center))
+        m = m + (m == 0)
+        lo, hi = center - m, center + m
     actual_min, actual_max = float(array.min()), float(array.max())
     with np.errstate(invalid="ignore"):
         mean = float(array.mean())
@@ -199,14 +218,23 @@ def _pix_single(
         write(f"\033[1mvar\033[0m={var:.4f} ")
         write(f"\033[1mdtype\033[0m={original_dtype}\n")
 
+    if colorbar and np.ndim(lo) == 0:
+        bar = "".join(
+            "\033[48;2;{};{};{}m ".format(*get_pixel(i / 19, color_scheme))
+            for i in range(20)
+        )
+        write(f"{lo:.4g} {bar}\033[0m {hi:.4g}\n")
+    elif colorbar or not show_array_info:
+        per = f" (per {normalize})" if colorbar else ""
+        write(f"\033[2m{actual_min:.4g} .. {actual_max:.4g}{per}\033[0m\n")
+
     if use_kitty_protocol:
         cell_h, cell_w = _get_cell_size()
         target_cols = 40
         target_rows = 20
 
         displays = []
-        for b in array:
-            normed = _normalize(b, lo, hi)
+        for normed in _normalize(array, lo, hi):
             h, w = normed.shape
             px_per_val_x = max(1, (target_cols * cell_w) // w)
             px_per_val_y = max(1, (target_rows * cell_h) // h)
@@ -241,8 +269,7 @@ def _pix_single(
         _send_kitty(combined)
     else:
         displays = []
-        for b in array:
-            normed = _normalize(b, lo, hi)
+        for normed in _normalize(array, lo, hi):
             truncated = _truncate_2d(normed, max_show)
             if scale > 1:
                 truncated = np.repeat(
@@ -281,6 +308,15 @@ def _pix_single(
                         _render_cell(d, y, x, color_scheme)
                 _render_break()
 
+        half = max_show // 2
+        hints = [
+            f"{name} 0..{half - 1} | {n - half}..{n - 1}"
+            for name, n in (("rows", arr_h), ("cols", arr_w))
+            if n > max_show
+        ]
+        if hints:
+            write(f"\033[2m{'  '.join(hints)}\033[0m\n")
+
 
 def pix(
     *arrays,
@@ -294,17 +330,25 @@ def pix(
     use_kitty_protocol: bool = True,
     shared_range: bool = False,
     scale: int | Literal["auto"] = "auto",
+    normalize: Literal["global", "col", "row"] = "global",
+    robust: bool = False,
+    colorbar: bool = True,
+    center: float | None = None,
+    titles: list[str] | None = None,
 ):
+    assert titles is None or len(titles) == len(arrays)
     shared_lo, shared_hi = None, None
-    if shared_range and len(arrays) > 1:
+    if shared_range and len(arrays) > 1 and normalize == "global":
         all_np = []
         for a in arrays:
             arr = np.asarray(a) if not isinstance(a, np.ndarray) else a
             all_np.append(arr)
         combined = np.concatenate([a.ravel() for a in all_np])
-        shared_lo, shared_hi = _compute_range(combined)
+        shared_lo, shared_hi = _compute_range(combined, robust=robust)
 
-    for array in arrays:
+    for i, array in enumerate(arrays):
+        if titles is not None:
+            write(f"\033[1m{titles[i]}\033[0m\n")
         _pix_single(
             array,
             show_array_info=show_array_info,
@@ -316,4 +360,15 @@ def pix(
             shared_lo=shared_lo,
             shared_hi=shared_hi,
             scale=scale,
+            normalize=normalize,
+            robust=robust,
+            colorbar=colorbar,
+            center=center,
         )
+
+
+def pix_diff(a, b, **kwargs):
+    pix(
+        np.asarray(a, float) - np.asarray(b, float),
+        **{"center": 0.0, "color_scheme": "coolwarm", **kwargs},
+    )
